@@ -1,0 +1,130 @@
+{
+  "version": 2,
+  "purpose": "Calculate invoice totals with an offline CLI",
+  "scope": [
+    "CLI package and tests"
+  ],
+  "roles": {
+    "controller": {
+      "provider": "host",
+      "model": "replace-with-discovered-model",
+      "access": "workspace"
+    }
+  },
+  "resources": [
+    "Python 3.11+",
+    "git",
+    "repo test harness"
+  ],
+  "journeys": [
+    "Calculate the documented total from the installed CLI"
+  ],
+  "budget": {
+    "limit": "one local repair iteration plus final review in this example"
+  },
+  "exclusions": {},
+  "inapplicable": {
+    "browser-accessibility": "Command line only, no graphical interface",
+    "data-recovery": "No persistent state",
+    "service-operations": "One-shot offline process",
+    "release-pipeline": "This example distributes source directly with no hosted CI or deploy target"
+  },
+  "gates": [
+    {
+      "id": "startup",
+      "control": "startup",
+      "kind": "command",
+      "model": "controller",
+      "action": "Start the CLI",
+      "tools": [
+        "Python"
+      ],
+      "expected": "Usage exits zero",
+      "argv": [
+        "python",
+        "-B",
+        "invoice.py",
+        "--help"
+      ],
+      "timeout_seconds": 30
+    },
+    {
+      "id": "tests",
+      "control": "tests",
+      "kind": "suite",
+      "model": "controller",
+      "action": "Run the invoice tests",
+      "tools": [
+        "unittest"
+      ],
+      "expected": "At least two pass, zero skipped",
+      "argv": [
+        "python",
+        "-B",
+        "-m",
+        "unittest",
+        "discover"
+      ],
+      "format": "unittest",
+      "min_passed": 2,
+      "max_skipped": 0,
+      "timeout_seconds": 60
+    },
+    {
+      "id": "journeys",
+      "control": "journeys",
+      "kind": "observation",
+      "model": "controller",
+      "action": "Call the shipped entrypoint with the contract example",
+      "tools": [
+        "CLI"
+      ],
+      "expected": "3 units at 4 each produces 12",
+      "journey": "Calculate the documented total from the installed CLI"
+    },
+    {
+      "id": "source-quality",
+      "control": "source-quality",
+      "kind": "observation",
+      "model": "controller",
+      "action": "Trace pricing policy through real callers",
+      "tools": [
+        "source review"
+      ],
+      "expected": "Pricing policy has one implementation with covered rounding rules"
+    },
+    {
+      "id": "security-privacy",
+      "control": "security-privacy",
+      "kind": "observation",
+      "model": "controller",
+      "action": "Review filesystem reads, subprocess calls and output",
+      "tools": [
+        "source review"
+      ],
+      "expected": "User input stays within documented boundaries"
+    },
+    {
+      "id": "supply-chain",
+      "control": "supply-chain",
+      "kind": "observation",
+      "model": "controller",
+      "action": "Inspect imports, runtime and package metadata against current advisories",
+      "tools": [
+        "advisory data and interpreter version"
+      ],
+      "expected": "Runtime supported and no unresolved applicable advisories"
+    },
+    {
+      "id": "secrets",
+      "control": "secrets",
+      "kind": "observation",
+      "model": "controller",
+      "action": "Scan source and relevant history and verify scope",
+      "tools": [
+        "redacting secret scanner"
+      ],
+      "expected": "No unresolved exposures"
+    }
+  ]
+}

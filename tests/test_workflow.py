@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import subprocess
@@ -20,11 +21,26 @@ class Workflow(unittest.TestCase):
         self.repo.mkdir()
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
         (self.repo / "worker.csproj").write_text("<Project/>")
+        (self.repo / "invoice.py").write_text("def total(price, qty):\n    return price * qty\n")
+        (self.repo / "test_invoice.py").write_text(
+            "import unittest\nfrom invoice import total\n"
+            "class Invoice(unittest.TestCase):\n"
+            "    def test_quantity(self):\n        self.assertEqual(total(4, 3), 12)\n")
         self.runbook("inventory")
-        self.plan = dict(purpose="worker", scope=["worker"], roles={
+        self.plan = dict(version=2, purpose="worker", scope=["worker"], roles={
             "review": dict(provider="ollama", model="fixture", access="packet-only")},
-            resources=["git"], journeys=["callback"], budget="offline", gates=[
-            dict(id="runtime", action="execute callback", model="review", tools=["tests"], expected="one write")])
+            resources=["git"], journeys=["total multiple units"], budget="offline",
+            inapplicable={k: "isolated CLI fixture" for k in (
+                "browser-accessibility", "service-operations", "data-recovery", "release-pipeline")}, gates=[])
+        for control in ("startup", "journeys", "source-quality", "security-privacy", "secrets", "supply-chain"):
+            self.plan["gates"].append(dict(id=control, control=control, kind="observation", action="inspect " + control,
+                                    model="review", tools=["offline fixture"], expected="fixture expectation"))
+        self.plan["gates"][1]["journey"] = self.plan["journeys"][0]
+        self.suite = dict(id="runtime", control="tests", kind="suite", action="exercise invoice calculation",
+                          model="review", tools=["unittest"], expected="one or more passing tests, zero skips",
+                          argv=[sys.executable, "-B", "-m", "unittest", "discover"], format="unittest",
+                          min_passed=1, max_skipped=0, timeout_seconds=10)
+        self.plan["gates"].append(self.suite)
         self.save("plan", self.plan)
 
     def save(self, name, data):
@@ -49,12 +65,27 @@ class Workflow(unittest.TestCase):
         snap = json.loads((self.state / "inventory.json").read_text())
         evidence = self.state / "evidence"
         evidence.mkdir()
-        (evidence / "sample").write_text("offline fixture receipt")
+        reads = {name: dict(identity=entry, role="review", notes="Fixture source inspected",
+                            ranges=[[1, entry["lines"]]]) for name, entry in snap["files"].items()}
+        (evidence / "reads.json").write_text(json.dumps({"reads": reads}))
+        results = {}
+        for gate in self.plan["gates"]:
+            key_id = gate["id"]
+            if gate["kind"] == "suite":
+                receipt = json.loads(self.runbook("record", "--gate", key_id))
+                ref = receipt["evidence"]
+                sha = receipt["sha256"]
+            else:
+                ref = "evidence/" + key_id + ".json"
+                path = self.state / ref
+                path.write_text(json.dumps(dict(plan_id=key, candidate=snap["candidate"], gate=key_id,
+                                                observed="fixture observation", source="offline unit fixture")))
+                sha = hashlib.sha256(path.read_bytes()).hexdigest()
+            results[key_id] = dict(candidate=snap["candidate"], status="pass", environment="fixture",
+                                   evidence=ref, observed="fixture observation", sha256=sha)
         report = dict(plan_id=key, candidate=snap["candidate"], findings=[], coverage={
-            name:dict(identity=entry, status="reviewed", evidence="evidence/sample")
-            for name, entry in snap["files"].items()}, results={"runtime":
-            dict(candidate=snap["candidate"],status="pass",environment="fixture",
-                 evidence="evidence/sample",observed="one write")})
+            name:dict(identity=entry, status="reviewed", evidence="evidence/reads.json")
+            for name, entry in snap["files"].items()}, results=results)
         self.save("report", report)
         return report
 
@@ -71,6 +102,43 @@ class Workflow(unittest.TestCase):
         self.save("report", report)
         result = json.loads(self.runbook("verdict", expected=1))
         self.assertEqual(len(result["issues"]), 2)
+
+    def test_mandatory_controls_and_legacy_plan(self):
+        self.plan["version"] = 1
+        self.save("plan", self.plan)
+        self.runbook("seal", expected=1)
+        self.plan["version"] = 2
+        self.plan["gates"] = [self.suite]
+        self.save("plan", self.plan)
+        self.runbook("seal", expected=1)
+
+    def test_failing_repair_skipped_and_empty_suite(self):
+        self.approve()
+        product = self.repo / "invoice.py"
+        product.write_text("def total(price, qty): return price\n")
+        def record(code):
+            return json.loads(self.runbook("record", "--gate", "runtime", expected=code))
+        self.assertEqual(record(1)["exit_code"], 1)
+        product.write_text("def total(price, qty): return price * qty\n")
+        self.assertEqual(record(0)["passed"], 1)
+        tests = self.repo / "test_invoice.py"
+        tests.write_text(tests.read_text().replace("    def test_", "    @unittest.skip('pending')\n    def test_"))
+        self.assertEqual(record(1)["skipped"], 1)
+        tests.unlink()
+        empty = record(1)
+        self.assertEqual(empty["status"], "fail")
+        self.assertEqual(empty.get("passed", 0), 0)
+
+    def test_coverage_gap_and_changed_artifact_block(self):
+        report = self.report()
+        path = self.state / "evidence/reads.json"
+        data = json.loads(path.read_text())
+        data["reads"]["invoice.py"]["ranges"] = [[2, 2]]
+        path.write_text(json.dumps(data))
+        (self.state / report["results"]["runtime"]["evidence"]).write_text("altered")
+        issues = json.loads(self.runbook("verdict", expected=1))["issues"]
+        self.assertIn("unreviewed file: invoice.py", issues)
+        self.assertIn("unverified gate: runtime", issues)
 
     def test_plan_and_baseline_binding(self):
         key = self.runbook("seal")

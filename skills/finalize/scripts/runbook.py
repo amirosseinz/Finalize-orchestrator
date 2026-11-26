@@ -9,6 +9,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+import checks
+
 
 def digest(data):
     return hashlib.sha256(data).hexdigest()
@@ -42,10 +44,16 @@ def snapshot(repo):
             with path.open("rb") as stream:
                 first = stream.read(65536)
                 h.update(first)
+                line_count = first.count(b"\n")
+                last = first[-1:]
                 for chunk in iter(lambda: stream.read(1048576), b""):
                     h.update(chunk)
+                    line_count += chunk.count(b"\n")
+                    last = chunk[-1:]
             files[name] = {"kind": "binary" if b"\0" in first else "text",
                            "sha": h.hexdigest(), "mode": mode & 0o777}
+            if files[name]["kind"] == "text":
+                files[name]["lines"] = line_count + int(bool(last) and last != b"\n")
         elif path.is_dir() and (path / ".git").exists():
             nested = Path(os.fsdecode(git(path, "rev-parse", "--show-toplevel")).strip()).resolve()
             if nested != path.resolve():
@@ -84,6 +92,7 @@ def required(plan):
     ids = [g["id"] for g in gates]
     if len(set(ids)) != len(ids):
         raise ValueError("Duplicate gate")
+    checks.validate(plan)
     return ids
 
 
@@ -92,11 +101,34 @@ def artifact(state, ref):
         return False
     base = (state / "evidence").resolve()
     path = (state / ref).resolve()
-    return path.is_relative_to(base) and path.is_file() and path.stat().st_size > 0
+    return base.is_relative_to(state) and path.is_relative_to(base) and path.is_file() and path.stat().st_size > 0
+
+
+def read_record_matches(state, row, name, entry, reviews):
+    if not artifact(state, row.get("evidence")):
+        return False
+    try:
+        ref = row["evidence"]
+        if ref not in reviews:
+            reviews[ref] = read(state / ref)["reads"]
+        record = reviews[ref][name]
+        if record["identity"] != entry or not record["notes"].strip() or not record["role"].strip():
+            return False
+        if entry["kind"] != "text":
+            return True
+        cursor = 1
+        for start, end in record["ranges"]:
+            if type(start) is not int or type(end) is not int or start != cursor or end < start:
+                return False
+            cursor = end + 1
+        return cursor == entry["lines"] + 1
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return False
 
 
 def assess(plan, snap, report, state):
     issues = []
+    reviews = {}
     if report.get("candidate") != snap["candidate"]:
         issues.append("stale candidate")
     if report.get("findings") != []:
@@ -109,23 +141,47 @@ def assess(plan, snap, report, state):
             continue
         elif entry["kind"] == "deleted" and row.get("status") == "deleted":
             continue
-        elif row.get("status") != "reviewed" or not artifact(state, row.get("evidence")):
+        elif row.get("status") != "reviewed" or not read_record_matches(state, row, name, entry, reviews):
             issues.append("unreviewed file: " + name)
-    for gate in required(plan):
-        row = report.get("results", {}).get(gate, {})
-        if (row.get("status") != "pass" or row.get("candidate") != snap["candidate"]
-                or not artifact(state, row.get("evidence"))
-                or not all(row.get(k) for k in ("environment", "observed"))):
-            issues.append("unverified gate: " + gate)
+    for gate in plan["gates"]:
+        key = gate["id"]
+        row = report.get("results", {}).get(key, {})
+        ref = row.get("evidence")
+        ok = (row.get("status") == "pass" and row.get("candidate") == snap["candidate"]
+              and all(isinstance(row.get(k), str) and row[k].strip() for k in ("environment", "observed"))
+              and artifact(state, ref))
+        if ok:
+            ok = row.get("sha256") == digest((state / ref).read_bytes())
+        if ok and gate["kind"] == "observation":
+            try:
+                note = read(state / ref)
+                ok = (note.get("plan_id") == report["plan_id"] and note.get("gate") == key
+                      and note.get("candidate") == snap["candidate"] and note.get("observed") == row["observed"]
+                      and isinstance(note.get("source"), str) and bool(note["source"].strip()))
+            except (ValueError, AttributeError):
+                ok = False
+        if ok and gate["kind"] != "observation":
+            ok = ref == "evidence/" + key + ".receipt.json"
+            if ok:
+                receipt = read(state / ref)
+                ok = (receipt.get("plan_id") == report["plan_id"] and receipt.get("gate") == key
+                      and receipt.get("candidate") == snap["candidate"] and receipt.get("status") == "pass"
+                      and receipt.get("exit_code") == 0)
+                if ok and gate["kind"] == "suite":
+                    ok = (receipt.get("passed", 0) >= gate["min_passed"]
+                          and 0 <= receipt.get("skipped", -1) <= gate["max_skipped"])
+        if not ok:
+            issues.append("unverified gate: " + key)
     return issues
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("command", choices=["inventory", "seal", "approve", "authorize", "verdict"])
+    p.add_argument("command", choices=["inventory", "seal", "approve", "authorize", "record", "verdict"])
     p.add_argument("--repo", required=True, type=Path)
     p.add_argument("--state", required=True, type=Path)
     p.add_argument("--plan-id")
+    p.add_argument("--gate")
     ns = p.parse_args()
     repo = Path(os.fsdecode(git(ns.repo, "rev-parse", "--show-toplevel")).strip()).resolve()
     state = ns.state.resolve()
@@ -157,6 +213,22 @@ def main():
     if ns.command == "authorize":
         print("Approved plan", ident)
         return 0
+    if ns.command == "record":
+        gate = next((g for g in plan["gates"] if g["id"] == ns.gate), None)
+        if not gate or gate["kind"] == "observation":
+            raise ValueError("Select an approved command or suite gate")
+        path = state / "evidence" / (gate["id"] + ".receipt.json")
+        receipt = {"plan_id": ident, "gate": gate["id"], "candidate": snap["candidate"], "status": "running"}
+        if not path.parent.resolve().is_relative_to(state):
+            raise ValueError("Evidence directory escapes audit state")
+        write(path, receipt)
+        receipt.update(checks.execute(repo, gate))
+        if snapshot(repo)["candidate"] != snap["candidate"]:
+            receipt.update(status="fail", reason="checkout changed during execution")
+        write(path, receipt)
+        print(json.dumps(dict(receipt, evidence=path.relative_to(state).as_posix(),
+                              sha256=digest(path.read_bytes()))))
+        return int(receipt["status"] != "pass")
     report = read(state / "report.json")
     if report.get("plan_id") != ident:
         raise ValueError("Report references a different plan")

@@ -1,30 +1,37 @@
-# Audit state protocol
+# Controller protocol, version 2
 
-Use a separate private state directory per audit, outside the checkout. The controller is the sole writer. All runbook subcommands take `--repo PATH --state DIR`. Copy stdout from `seal` as the plan ID. The approval helper records the host's observation of explicit user consent. It cannot authenticate a human or defend against someone deliberately fabricating an evidence file.
+Use Python 3.11+ and Git. Keep a fresh private state directory outside the target checkout. Run a single controller per directory. Use the same directory to resume. All subcommands take `--repo PATH --state DIR`. See [a complete CLI example plan](example-plan.json) and the [release control matrix](production.md). Adapt the gates, resource permissions, commands, expected outcomes, model IDs, evidence sources and budget to the actual product before sealing.
 
-Example plan shape. Replace examples with the actual project and discovered IDs. Include every applicable gate and all serialized details the user approves.
+1. `inventory` writes inventory.json for tracked and visible untracked paths. The candidate binds HEAD to these paths, bytes and modes. Deleted paths, symbolic links and nested repository content have distinct identities. Ignored files, runtime environments, container images and external systems need their own evidence.
+2. Write plan.json with version 2. Each gate has a unique slug id, one control, kind, meaningful action, approved role key in model, tools and expected result. Include separate gates for each critical journey and set the journey field to the exact planned journey string. Every core control requires a gate. Conditional controls require a gate or a reason in inapplicable. Add further gates as needed. Record fallback, costs, environment, data destinations and permissions in the plan. Old audit directories need a new plan and fresh evidence for version 2.
+3. Run `seal`, display the plan ID and wait for explicit approval. Run `approve --plan-id ID` once the user confirms. Run `authorize` before action. Approval binds the plan, repository and initial candidate. Repairs may change the candidate under that plan. Reseal and seek approval for a material change to the plan.
+4. Run the approved commands and collect the evidence below. Store the closed-findings history and sanitized diagnostic notes separately. Refresh the inventory after repairs. Rerun gates on the final candidate.
+5. Write report.json and run `verdict`. Exit zero with ready=true means the recorded scope passed. Exit nonzero or malformed state blocks release. The controller inspects the underlying tests, scanner reports, sources and observations before delivering a verdict.
+
+## Local commands and test receipts
+
+Use `record --gate GATE` for kind command or suite. Set argv to the exact argument vector and timeout_seconds to a positive integer. Commands run from the repo root. Declare any adapter, shell script or workspace selection explicitly and review its contents. Keep generated files in an ignored build directory or outside the checkout. Run untrusted project commands in a disposable sandbox with scoped environment, no production credentials and suitable resource limits. The helper inherits the caller's permissions. Host isolation must also terminate any descendants left by a runner.
+
+A command receipt records the actual exit code. Configure scanners to fail at the approved finding threshold, or add an observation gate that inspects the machine report. Some scanners exit zero after successfully producing a list of findings. A counted suite also needs format, min_passed (at least one) and max_skipped. Fix missing tests or adapters during the repair phase. Review lowered thresholds as a plan change. Count changes alone cannot prove a particular required test ran.
+
+| Format | Example argument vector | What is checked |
+| --- | --- | --- |
+| unittest | `["python","-B","-m","unittest","discover","-s","tests"]` | English stdlib final summary, executed and skipped counts. Expected failures consume the skipped allowance. |
+| junit | `["python","-m","pytest","--junitxml={junit}"]` | Fresh JUnit XML, case outcomes, consistency with declared totals and skip allowance. Use the native adapter for Jest, Go or other runners. |
+| trx | `["dotnet","test","App.Tests.csproj","--logger","trx;LogFileName={trx}"]` | Fresh single-run TRX summary, outcome and counters. Use a separate gate per project/target framework so one output cannot overwrite another. |
+
+The controller supplies the temporary report path. Default runner output stays in temporary storage. A receipt persists plan ID, gate, candidate, status, exit code when available, and counts for parsed zero-exit suites. Each attempt replaces that gate's latest receipt, including a failure or interruption. Keep redacted diagnostic evidence from the native runner or CI to troubleshoot a failure. For remote suites use a reviewed, approved adapter that verifies candidate/artifact identity and copies the genuine machine report to the supplied path. An unsupported format or inaccessible required suite blocks the verdict.
+
+## Source coverage and report
+
+Write read records as JSON under STATE/evidence. One record can cover multiple files. Each entry needs the exact identity from inventory, the role, a substantive note and contiguous inclusive ranges covering all lines for text. An empty text file uses an empty range list. Record an appropriate inspection for non-text content, or give the plan an exact path and exclusion rationale. Example read-record fragment:
 
 ```json
-{
-  "purpose": "Process accepted callbacks exactly once",
-  "scope": ["worker", "integration tests", "deployment"],
-  "roles": {
-    "reviewer": {"provider":"claude","model":"EXACT-VERIFIED-ID","access":"packet-only"},
-    "coder": {"provider":"host","model":"EXACT-HOST-ID","access":"workspace"}
-  },
-  "resources": {"available":["git"],"missing":["staging token"],"substitutions":[]},
-  "journeys":["same accepted callback delivered twice produces one side effect"],
-  "budget":{"limit":"as approved","stalled":"stop and report blockers"},
-  "exclusions":{},
-  "gates":[
-    {"id":"duplicate-delivery","action":"run integration contract test","model":"coder","tools":["repo test command"],"expected":"one downstream write"},
-    {"id":"final-review","action":"review final candidate","model":"reviewer","tools":["read-only source packet"],"expected":"zero remaining findings"}
-  ]
-}
+{"reads":{"src/total.py":{"identity":{"kind":"text","sha":"<from inventory>","mode":420,"lines":35},"role":"reviewer","ranges":[[1,20],[21,35]],"notes":"Traced currency rounding and caller handling for zero quantities."}}}
 ```
 
-Run inventory before reading and again after edits. Each inventory records Git HEAD, SHA-256 of each regular file, file mode and special entries. Ignored local/generated data and nested submodule contents need separate runtime checks if in scope. Keep an append-only working log plus sanitized evidence artifacts. Only the final unresolved/untriaged list goes into the report's findings field; retain the closed-findings history alongside it.
+Write report.json with plan_id, candidate, findings, coverage and results. List all unresolved and untriaged findings. For each path use `{"identity": <exact inventory entry>, "status":"reviewed","evidence":"evidence/reads.json"}`. A deleted path uses deleted. An approved exact exclusion uses excluded. Keep all evidence below the private evidence directory.
 
-Create report.json with plan_id, candidate, findings (empty only after reconciliation), coverage and results. For each current path set coverage[path] to {"identity": EXACT_INVENTORY_ENTRY,"status":"reviewed","evidence":"read record or artifact reference"}. A read record includes file hash, actual ranges, role and notes. Deleted files use status deleted. Exclusions use status excluded and must match approved exclusions. Each results[gate_id] needs status, candidate, evidence, environment and observed outcome. Use fail or blocked when appropriate. Mark a genuinely inapplicable control in the plan with rationale before approval and keep it out of required gates. Never remove a failing gate to turn the report green.
+Every results[gate_id] needs status, candidate, environment, observed, evidence (relative path) and sha256 (SHA-256 of those exact evidence bytes). For a recorded command, use the evidence path and digest printed by record. For kind observation, persist a separate sanitized JSON receipt containing plan_id, candidate, gate, observed (the same text as the result), and source (a retrievable artifact, run ID, location or inspection record). Describe the actual outcome and connect it to the named expectation. Keep a verified sanitized extract when an external source may expire.
 
-Store nonempty sanitized evidence files inside STATE/evidence/. Use paths relative to STATE, e.g. evidence/test-run.txt. For host tool results persist the relevant excerpt and run ID there. The verifier requires these files to exist and rejects paths outside this evidence directory. Verify their contents before signoff. The verdict helper checks declarations and candidate identity; the host executes the tests and determines whether the artifacts support those declarations.
+The verifier checks consistency. A trusted controller and truthful upstream reports are prerequisites. The helper cannot authenticate consent, detect fabricated evidence by a writer with state access, or determine that an assertion captures the right business rule.

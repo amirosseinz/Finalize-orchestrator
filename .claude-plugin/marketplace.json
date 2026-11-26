@@ -1,0 +1,7 @@
+{
+  "name": "amirosseinz-finalize",
+  "owner": {"name": "amirosseinz"},
+  "plugins": [
+    {"name": "finalize", "source": {"source": "github", "repo": "amirosseinz/Finalize-orchestrator"}}
+  ]
+}

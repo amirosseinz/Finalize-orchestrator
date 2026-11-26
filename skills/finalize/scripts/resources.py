@@ -138,11 +138,23 @@ def discover(repo, endpoints, cloud, offline=False):
                             "--exclude-standard"], capture_output=True, check=True).stdout
     names = [name.casefold() for name in os.fsdecode(paths).split("\0") if name]
     suffixes = {"dotnet": (".csproj", ".fsproj", ".sln", ".slnx"),
-                "web": (".html", ".tsx", ".vue", ".svelte", ".razor", "playwright.config.ts"),
+                "web": (".html", ".tsx", ".jsx", ".astro", ".vue", ".svelte", ".razor", "playwright.config.ts"),
                 "azure": ("host.json", ".bicep", "azure.yaml"),
                 "infra": ("dockerfile", ".tf", ".bicep", "compose.yaml"),
                 "service": ("host.json", "openapi.yaml", "openapi.json", "asgi.py", "wsgi.py")}
+    manifests = {
+        "python": {"pyproject.toml", "requirements.txt", "pipfile", "setup.py"},
+        "javascript": {"package.json", "deno.json", "deno.jsonc"},
+        "go": {"go.mod", "go.work"}, "rust": {"cargo.toml"},
+        "jvm": {"pom.xml", "build.gradle", "build.gradle.kts"},
+        "mobile": {"androidmanifest.xml", "pubspec.yaml", "project.pbxproj"},
+        "data": {"alembic.ini", "schema.prisma", "flyway.conf"},
+    }
     hints = {k for k, endings in suffixes.items() if any(n.endswith(endings) for n in names)}
+    basenames = {n.rsplit("/", 1)[-1] for n in names}
+    hints.update(k for k, markers in manifests.items() if markers & basenames)
+    if any("/migrations/" in "/" + n for n in names):
+        hints.add("data")
     if any(".github/workflows/" in n for n in names):
         hints.add("ci")
     registry = json.loads((Path(__file__).resolve().parent.parent / "references/integrations.json").read_text())

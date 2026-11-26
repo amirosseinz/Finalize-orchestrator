@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 
 from resources import request
-from runbook import canonical, digest, git, read
+from runbook import canonical, digest, git, read, required
 
 
 def approved_route(repo, state, role):
@@ -18,6 +18,7 @@ def approved_route(repo, state, role):
         raise ValueError("Repository or plan differs from reviewed version")
     if read(state / "approval.json") != {"id": digest(canonical(seal))}:
         raise ValueError("Plan approval missing or stale")
+    required(seal["plan"])
     route = seal["plan"]["roles"][role]
     if not route.get("model") or route.get("access") != "packet-only":
         raise ValueError("Dispatch requires an exact model and packet-only access")

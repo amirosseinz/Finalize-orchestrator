@@ -87,5 +87,42 @@
     "Grafana MCP",
     "OpenTelemetry",
     "gstack/qa-only"
+  ],
+  "python": [
+    "Ruff",
+    "mypy or Pyright",
+    "pytest or unittest",
+    "pip-audit or OSV-Scanner"
+  ],
+  "javascript": [
+    "repo lint script",
+    "TypeScript compiler",
+    "Vitest or Jest",
+    "package manager audit or OSV-Scanner"
+  ],
+  "go": [
+    "go vet",
+    "go test",
+    "govulncheck"
+  ],
+  "rust": [
+    "cargo clippy",
+    "cargo test",
+    "cargo audit"
+  ],
+  "jvm": [
+    "Maven or Gradle verification",
+    "JUnit",
+    "dependency advisory scan"
+  ],
+  "mobile": [
+    "Android lint or Xcode diagnostics",
+    "emulator or simulator integration tests",
+    "platform accessibility inspector"
+  ],
+  "data": [
+    "migration upgrade on representative existing data",
+    "old/new client compatibility",
+    "restore rehearsal"
   ]
 }
