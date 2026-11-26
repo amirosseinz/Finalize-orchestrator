@@ -1,0 +1,91 @@
+{
+  "core": [
+    "codebase-memory-mcp",
+    "graphify",
+    "audit-context-building",
+    "project-review",
+    "Nordic-AI/production-readiness",
+    "context7",
+    "pr-review-toolkit",
+    "codex-review",
+    "code-review",
+    "code-simplifier",
+    "requesting-code-review",
+    "receiving-code-review",
+    "test-driven-development",
+    "systematic-debugging",
+    "verification-before-completion",
+    "gstack/review",
+    "compound-engineering",
+    "OWASP/code-review-security",
+    "threat-model",
+    "finding-discovery",
+    "assess-patch-risk",
+    "resolve-dependency-alert",
+    "check-skills",
+    "differential-review",
+    "security-guidance",
+    "codeql",
+    "semgrep",
+    "semgrep-mcp",
+    "sonarqube-mcp",
+    "gitleaks",
+    "osv-scanner",
+    "app-explainer (user-provided binding)",
+    "Nordic-AI/release-readiness",
+    "CodeRabbit",
+    "Copilot Code Review",
+    "Greptile",
+    "Qodo",
+    "Cursor Bugbot",
+    "OpenSSF Scorecard"
+  ],
+  "web": [
+    "playwright-test",
+    "playwright-cli",
+    "playwright-mcp",
+    "playwright-interactive",
+    "webapp-testing",
+    "chrome-devtools-mcp",
+    "gstack/qa",
+    "gstack/qa-only",
+    "axe-core"
+  ],
+  "dotnet": [
+    "dotnet-best-practices",
+    "microsoft-learn",
+    "Roslyn",
+    "NuGet Audit",
+    "Stryker.NET",
+    "Testcontainers"
+  ],
+  "azure": [
+    "azure-functions-best-practices",
+    "azure-validate",
+    "microsoft-learn",
+    "Application Insights"
+  ],
+  "ci": [
+    "github-mcp-server",
+    "gh-fix-ci",
+    "gh-address-comments",
+    "artifact attestations"
+  ],
+  "infra": [
+    "Trivy",
+    "Checkov",
+    "SLSA provenance"
+  ],
+  "service": [
+    "Pact",
+    "Testcontainers",
+    "k6",
+    "k6-perf-test-website",
+    "Mezmo MCP",
+    "Sentry MCP",
+    "Sentry skills",
+    "Grafana MCP",
+    "OpenTelemetry",
+    "gstack/qa-only"
+  ]
+}

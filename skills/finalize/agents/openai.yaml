@@ -1,0 +1,4 @@
+interface:
+  display_name: "Finalize"
+  short_description: "Plan and verify a repository-wide production audit"
+  default_prompt: "Use $finalize to discover my project and resources, then present a plan for approval."
