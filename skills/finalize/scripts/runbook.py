@@ -25,6 +25,7 @@ def git(repo, *args):
 
 
 def snapshot(repo):
+    index_sha = digest(git(repo, "ls-files", "--stage", "-z"))
     raw = git(repo, "ls-files", "-z", "--cached", "--others", "--exclude-standard")
     files = {}
     for name in sorted(set(os.fsdecode(raw).split("\0")) - {""}):
@@ -63,7 +64,8 @@ def snapshot(repo):
             files[name] = {"kind": "directory-or-special"}
     head = subprocess.run(["git", "-C", str(repo), "rev-parse", "--verify", "HEAD"],
                           capture_output=True).stdout.decode().strip() or "unborn"
-    return {"head": head, "files": files, "candidate": digest(canonical([head, files]))}
+    return {"head": head, "index_sha256": index_sha, "files": files,
+            "candidate": digest(canonical([head, index_sha, files]))}
 
 
 def read(path):

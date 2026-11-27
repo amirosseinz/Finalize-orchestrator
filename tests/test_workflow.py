@@ -95,6 +95,23 @@ class Workflow(unittest.TestCase):
         (self.repo / "worker.csproj").write_text("<Project>changed</Project>")
         self.assertFalse(json.loads(self.runbook("verdict", expected=1))["ready"])
 
+    def test_staging_only_change_invalidates_verdict(self):
+        invoice = self.repo / "invoice.py"
+        original = invoice.read_bytes()
+        stage = ["git", "-C", str(self.repo), "add", "--", invoice.name]
+        subprocess.run(stage, check=True)
+        self.runbook("inventory")
+        self.report()
+        self.assertTrue(json.loads(self.runbook("verdict"))["ready"])
+
+        invoice.write_bytes(original + b"\n# Change staged for the next commit.\n")
+        subprocess.run(stage, check=True)
+        invoice.write_bytes(original)
+
+        verdict = json.loads(self.runbook("verdict", expected=1))
+        self.assertFalse(verdict["ready"])
+        self.assertIn("stale candidate", verdict["issues"])
+
     def test_requires_real_evidence_and_resolved_findings(self):
         report = self.report()
         report["findings"] = ["open"]
