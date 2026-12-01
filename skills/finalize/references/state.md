@@ -17,8 +17,11 @@ A command receipt records the actual exit code. Configure scanners to fail at th
 | Format | Example argument vector | What is checked |
 | --- | --- | --- |
 | unittest | `["python","-B","-m","unittest","discover","-s","tests"]` | English stdlib final summary, executed and skipped counts. Expected failures consume the skipped allowance. |
+| node-tap | `["node","--test","--test-reporter=tap"]` | Built-in Node.js TAP final summary. Skipped and TODO cases consume the skipped allowance. Failures, cancellations or inconsistent totals block the gate. Use this with the built-in test runner and keep coverage output out of this gate. |
 | junit | `["python","-m","pytest","--junitxml={junit}"]` | Fresh JUnit XML, case outcomes, consistency with declared totals and skip allowance. Use the native adapter for Jest, Go or other runners. |
 | trx | `["dotnet","test","App.Tests.csproj","--logger","trx;LogFileName={trx}"]` | Fresh single-run TRX summary, outcome and counters. Use a separate gate per project/target framework so one output cannot overwrite another. |
+
+Node can count a file that declares no test cases as a passing file. Use a known test command and set the minimum from its intended cases. Inspect case names separately when individual tests are required.
 
 The controller supplies the temporary report path. Default runner output stays in temporary storage. A receipt persists plan ID, gate, candidate, status, exit code when available, and counts for parsed zero-exit suites. Each attempt replaces that gate's latest receipt, including a failure or interruption. Keep redacted diagnostic evidence from the native runner or CI to troubleshoot a failure. For remote suites use a reviewed, approved adapter that verifies candidate/artifact identity and copies the genuine machine report to the supplied path. An unsupported format or inaccessible required suite blocks the verdict.
 

@@ -21,7 +21,7 @@ The [tool catalog](skills/finalize/references/catalog.md) and [machine-readable 
 
 ## Release evidence
 
-The [production playbook](skills/finalize/references/production.md) covers recovery of broken builds, regression tests, SOLID and clean code in context, defensive security, dependencies, browser journeys, migrations and operations. The [state protocol](skills/finalize/references/state.md) describes seven mandatory control areas, four conditional areas and a gate per critical journey. The verifier records approved local commands, checks test counts from unittest, JUnit XML or TRX, and verifies per-file read ranges and evidence identities on the final candidate. Human and model observations remain judgments. Use isolated environments for project commands.
+The [production playbook](skills/finalize/references/production.md) covers recovery of broken builds, regression tests, SOLID and clean code in context, defensive security, dependencies, browser journeys, migrations and operations. The [state protocol](skills/finalize/references/state.md) describes seven mandatory control areas, four conditional areas and a gate per critical journey. The verifier records approved local commands, checks test counts from Python unittest, Node.js TAP, JUnit XML or TRX, and verifies per-file read ranges and evidence identities on the final candidate. Human and model observations remain judgments. Use isolated environments for project commands.
 
 Run `python3 -m unittest discover -s tests -v` from this repository for the offline regression suite.
 

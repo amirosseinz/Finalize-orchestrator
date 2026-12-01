@@ -46,8 +46,10 @@ def validate(plan):
             raise ValueError("Command needs a positive timeout")
         if kind == "suite":
             fmt = gate.get("format")
-            if fmt not in {"unittest", "junit", "trx"} or (fmt in {"junit", "trx"} and not any("{" + fmt + "}" in a for a in argv)):
-                raise ValueError("Suite needs unittest output or its approved {junit}/{trx} report placeholder")
+            if fmt not in {"unittest", "node-tap", "junit", "trx"}:
+                raise ValueError("Unknown suite format")
+            if fmt in {"junit", "trx"} and not any("{" + fmt + "}" in a for a in argv):
+                raise ValueError("XML suite needs its approved {junit}/{trx} report placeholder")
             for key in ("min_passed", "max_skipped"):
                 if type(gate.get(key)) is not int or gate[key] < int(key == "min_passed"):
                     raise ValueError("Suite needs explicit " + key)
@@ -63,11 +65,29 @@ def validate(plan):
         raise ValueError("Missing controls: " + ", ".join(sorted(missing)))
 
 
+def output_tail(output):
+    output.seek(0, 2)
+    output.seek(max(0, output.tell() - 16384))
+    return output.read().decode(errors="replace").replace("\r\n", "\n").strip()
+
+
 def suite_counts(gate, output, junit):
+    if gate["format"] == "node-tap":
+        summary = re.search(
+            r"^1\.\.[0-9]+\n# tests ([0-9]+)\n# suites [0-9]+\n"
+            r"# pass ([0-9]+)\n# fail ([0-9]+)\n# cancelled ([0-9]+)\n"
+            r"# skipped ([0-9]+)\n# todo ([0-9]+)\n# duration_ms [0-9]+(?:\.[0-9]+)?\Z",
+            output_tail(output),
+            re.M,
+        )
+        if not summary:
+            raise ValueError("Missing final Node.js TAP summary")
+        total, passed, failed, cancelled, skipped, todo = map(int, summary.groups())
+        if failed or cancelled or passed + skipped + todo != total:
+            raise ValueError("Node.js TAP contains failures, cancellations or inconsistent counts")
+        return passed, skipped + todo
     if gate["format"] == "unittest":
-        output.seek(0, 2)
-        output.seek(max(0, output.tell() - 16384))
-        tail = output.read().decode(errors="replace").strip()
+        tail = output_tail(output)
         summary = re.search(r"^Ran (\d+) tests? in [^\n]+\n\s*OK(?: \(([^)]+)\))?\Z", tail, re.M)
         if not summary:
             raise ValueError("Missing final unittest summary")

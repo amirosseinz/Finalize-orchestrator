@@ -40,3 +40,18 @@ class SuiteResults(unittest.TestCase):
     def test_unittest_zero_exit_with_zero_cases(self):
         self.assertEqual(suite_counts({"format":"unittest"},
                                       io.BytesIO(b"Ran 0 tests in 0.0s\n\nOK\n"), None), (0, 0))
+
+    def test_node_tap_counts_passes_skips_and_todos_with_nested_suites(self):
+        body = (b"TAP version 13\n1..2\n# tests 4\n# suites 1\n# pass 2\n# fail 0\n"
+                b"# cancelled 0\n# skipped 1\n# todo 1\n# duration_ms 23.45\n")
+        gate = {"format": "node-tap"}
+        self.assertEqual(suite_counts(gate, io.BytesIO(body), None), (2, 2))
+        self.assertEqual(suite_counts(gate, io.BytesIO(body.replace(b"\n", b"\r\n")), None), (2, 2))
+        for invalid in (
+            body.replace(b"# tests 4", b"# tests 9"),
+            body.replace(b"# tests 4", b"# tests 5").replace(b"# fail 0", b"# fail 1"),
+            body.replace(b"# tests 4", b"# tests 5").replace(b"# cancelled 0", b"# cancelled 1"),
+            body.split(b"# todo")[0],
+        ):
+            with self.subTest(output=invalid), self.assertRaises(ValueError):
+                suite_counts(gate, io.BytesIO(invalid), None)
