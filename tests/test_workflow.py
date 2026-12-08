@@ -129,6 +129,23 @@ class Workflow(unittest.TestCase):
         self.save("plan", self.plan)
         self.runbook("seal", expected=1)
 
+    def test_malformed_gate_receipt_preserves_structured_blocked_verdict(self):
+        report = self.report()
+        runtime = report["results"]["runtime"]
+        path = self.state / runtime["evidence"]
+        receipt = json.loads(path.read_bytes())
+        report["results"]["secrets"]["evidence"] = "evidence/missing.json"
+        for payload in (b"{", b"[]", json.dumps({**receipt, "passed": "1"}).encode()):
+            with self.subTest(payload=payload):
+                path.write_bytes(payload)
+                runtime["sha256"] = hashlib.sha256(payload).hexdigest()
+                self.save("report", report)
+                verdict = json.loads(self.runbook("verdict", expected=1))
+                self.assertFalse(verdict["ready"])
+                self.assertEqual(set(verdict["issues"]), {
+                    "unverified gate: runtime", "unverified gate: secrets",
+                })
+
     def test_failing_repair_skipped_and_empty_suite(self):
         self.approve()
         product = self.repo / "invoice.py"

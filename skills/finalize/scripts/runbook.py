@@ -128,6 +128,42 @@ def read_record_matches(state, row, name, entry, reviews):
         return False
 
 
+def gate_evidence_matches(gate, row, candidate, plan_id, state):
+    if not isinstance(row, dict) or row.get("status") != "pass" or row.get("candidate") != candidate:
+        return False
+    if not all(isinstance(row.get(k), str) and row[k].strip() for k in ("environment", "observed")):
+        return False
+    ref = row.get("evidence")
+    key = gate["id"]
+    kind = gate["kind"]
+    if kind != "observation" and ref != "evidence/" + key + ".receipt.json":
+        return False
+    try:
+        if not artifact(state, ref):
+            return False
+        content = (state / ref).read_bytes()
+        if row.get("sha256") != digest(content):
+            return False
+        evidence = json.loads(content)
+    except (OSError, ValueError):
+        return False
+    if not isinstance(evidence, dict) or (
+        evidence.get("plan_id"), evidence.get("gate"), evidence.get("candidate")
+    ) != (plan_id, key, candidate):
+        return False
+    if kind == "observation":
+        source = evidence.get("source")
+        return evidence.get("observed") == row["observed"] and isinstance(source, str) and bool(source.strip())
+    exit_code = evidence.get("exit_code")
+    if evidence.get("status") != "pass" or type(exit_code) is not int or exit_code != 0:
+        return False
+    if kind == "suite":
+        passed, skipped = evidence.get("passed"), evidence.get("skipped")
+        return (type(passed) is int and passed >= gate["min_passed"]
+                and type(skipped) is int and 0 <= skipped <= gate["max_skipped"])
+    return True
+
+
 def assess(plan, snap, report, state):
     issues = []
     reviews = {}
@@ -148,31 +184,7 @@ def assess(plan, snap, report, state):
     for gate in plan["gates"]:
         key = gate["id"]
         row = report.get("results", {}).get(key, {})
-        ref = row.get("evidence")
-        ok = (row.get("status") == "pass" and row.get("candidate") == snap["candidate"]
-              and all(isinstance(row.get(k), str) and row[k].strip() for k in ("environment", "observed"))
-              and artifact(state, ref))
-        if ok:
-            ok = row.get("sha256") == digest((state / ref).read_bytes())
-        if ok and gate["kind"] == "observation":
-            try:
-                note = read(state / ref)
-                ok = (note.get("plan_id") == report["plan_id"] and note.get("gate") == key
-                      and note.get("candidate") == snap["candidate"] and note.get("observed") == row["observed"]
-                      and isinstance(note.get("source"), str) and bool(note["source"].strip()))
-            except (ValueError, AttributeError):
-                ok = False
-        if ok and gate["kind"] != "observation":
-            ok = ref == "evidence/" + key + ".receipt.json"
-            if ok:
-                receipt = read(state / ref)
-                ok = (receipt.get("plan_id") == report["plan_id"] and receipt.get("gate") == key
-                      and receipt.get("candidate") == snap["candidate"] and receipt.get("status") == "pass"
-                      and receipt.get("exit_code") == 0)
-                if ok and gate["kind"] == "suite":
-                    ok = (receipt.get("passed", 0) >= gate["min_passed"]
-                          and 0 <= receipt.get("skipped", -1) <= gate["max_skipped"])
-        if not ok:
+        if not gate_evidence_matches(gate, row, snap["candidate"], report["plan_id"], state):
             issues.append("unverified gate: " + key)
     return issues
 
