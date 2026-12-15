@@ -171,9 +171,17 @@ def assess(plan, snap, report, state):
         issues.append("stale candidate")
     if report.get("findings") != []:
         issues.append("unresolved findings or missing findings list")
+    coverage = report.get("coverage", {})
+    if not isinstance(coverage, dict):
+        issues.append("coverage must be a JSON object")
+        coverage = {}
+    results = report.get("results", {})
+    if not isinstance(results, dict):
+        issues.append("results must be a JSON object")
+        results = {}
     for name, entry in snap["files"].items():
-        row = report.get("coverage", {}).get(name, {})
-        if row.get("identity") != entry:
+        row = coverage.get(name)
+        if not isinstance(row, dict) or row.get("identity") != entry:
             issues.append("missing or stale coverage: " + name)
         elif row.get("status") == "excluded" and name in plan.get("exclusions", {}) and plan["exclusions"][name]:
             continue
@@ -183,7 +191,7 @@ def assess(plan, snap, report, state):
             issues.append("unreviewed file: " + name)
     for gate in plan["gates"]:
         key = gate["id"]
-        row = report.get("results", {}).get(key, {})
+        row = results.get(key)
         if not gate_evidence_matches(gate, row, snap["candidate"], report["plan_id"], state):
             issues.append("unverified gate: " + key)
     return issues

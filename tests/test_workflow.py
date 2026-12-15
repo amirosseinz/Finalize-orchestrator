@@ -174,6 +174,24 @@ class Workflow(unittest.TestCase):
         self.assertIn("unreviewed file: invoice.py", issues)
         self.assertIn("unverified gate: runtime", issues)
 
+    def test_malformed_report_sections_still_report_verification_gaps(self):
+        report = self.report()
+        report["coverage"]["invoice.py"] = None
+        report["results"] = []
+        self.save("report", report)
+
+        verdict = json.loads(self.runbook("verdict", expected=1))
+        self.assertFalse(verdict["ready"])
+        self.assertIn("missing or stale coverage: invoice.py", verdict["issues"])
+        self.assertIn("unverified gate: runtime", verdict["issues"])
+        self.assertIn("unverified gate: secrets", verdict["issues"])
+
+        report["coverage"] = None
+        self.save("report", report)
+        verdict = json.loads(self.runbook("verdict", expected=1))
+        self.assertIn("coverage must be a JSON object", verdict["issues"])
+        self.assertIn("results must be a JSON object", verdict["issues"])
+
     def test_plan_and_baseline_binding(self):
         key = self.runbook("seal")
         self.runbook("authorize", expected=1)
