@@ -8,6 +8,10 @@ from pathlib import Path
 # Every plan must make an explicit decision on the conditional surfaces.
 BASE = {"startup", "tests", "journeys", "source-quality", "security-privacy", "supply-chain", "secrets"}
 CONDITIONAL = {"browser-accessibility", "data-recovery", "service-operations", "release-pipeline"}
+TRX_NONPASSING_COUNTERS = (
+    "failed", "error", "timeout", "aborted", "inconclusive", "passedButRunAborted",
+    "notRunnable", "disconnected", "inProgress", "pending",
+)
 
 
 def validate(plan):
@@ -108,7 +112,8 @@ def suite_counts(gate, output, junit):
             raise ValueError("Missing or unsuccessful TRX summary")
         passed = int(counters.attrib["passed"])
         skipped = int(counters.get("notExecuted", 0))
-        if passed < 0 or skipped < 0 or passed + skipped != int(counters.attrib["total"]):
+        if (passed < 0 or skipped < 0 or passed + skipped != int(counters.attrib["total"])
+                or any(int(counters.get(field, 0)) != 0 for field in TRX_NONPASSING_COUNTERS)):
             raise ValueError("TRX contains nonpassing results")
         return passed, skipped
     if root.tag not in {"testsuite", "testsuites"}:

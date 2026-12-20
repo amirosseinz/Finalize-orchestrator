@@ -37,6 +37,16 @@ class SuiteResults(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.parse("trx", xml.replace('total="3"', 'total="4"'))
 
+    def test_trx_rejects_nonpassing_counters_even_when_totals_agree(self):
+        xml = ('<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">'
+               '<ResultSummary outcome="Completed"><Counters total="3" passed="2" notExecuted="1" {}/>'
+               '</ResultSummary></TestRun>')
+        self.assertEqual(self.parse("trx", xml.format('failed="0" aborted="0"')), (2, 1))
+        for field in ("failed", "error", "timeout", "aborted", "inconclusive",
+                      "passedButRunAborted", "notRunnable", "disconnected", "inProgress", "pending"):
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "nonpassing"):
+                self.parse("trx", xml.format(f'{field}="1"'))
+
     def test_unittest_zero_exit_with_zero_cases(self):
         self.assertEqual(suite_counts({"format":"unittest"},
                                       io.BytesIO(b"Ran 0 tests in 0.0s\n\nOK\n"), None), (0, 0))

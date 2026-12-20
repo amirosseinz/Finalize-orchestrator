@@ -19,7 +19,7 @@ A command receipt records the actual exit code. Configure scanners to fail at th
 | unittest | `["python","-B","-m","unittest","discover","-s","tests"]` | English stdlib final summary, executed and skipped counts. Expected failures consume the skipped allowance. |
 | node-tap | `["node","--test","--test-reporter=tap"]` | Built-in Node.js TAP final summary. Skipped and TODO cases consume the skipped allowance. Failures, cancellations or inconsistent totals block the gate. Use this with the built-in test runner and keep coverage output out of this gate. |
 | junit | `["python","-m","pytest","--junitxml={junit}"]` | Fresh JUnit XML, case outcomes, consistency with declared totals and skip allowance. Use the native adapter for Jest, Go or other runners. |
-| trx | `["dotnet","test","App.Tests.csproj","--logger","trx;LogFileName={trx}"]` | Fresh single-run TRX summary, outcome and counters. Use a separate gate per project/target framework so one output cannot overwrite another. |
+| trx | `["dotnet","test","App.Tests.csproj","--logger","trx;LogFileName={trx}"]` | Fresh single-run TRX summary with consistent pass and skip counts. Failed, aborted or incomplete outcomes block the gate even when the totals agree. Use a separate gate per project/target framework so one output cannot overwrite another. |
 
 Node can count a file that declares no test cases as a passing file. Use a known test command and set the minimum from its intended cases. Inspect case names separately when individual tests are required.
 
