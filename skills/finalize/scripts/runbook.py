@@ -197,6 +197,22 @@ def assess(plan, snap, report, state):
     return issues
 
 
+def report_issues(plan, snap, plan_id, state):
+    try:
+        report = read(state / "report.json")
+    except FileNotFoundError:
+        return ["report.json is missing"]
+    except OSError:
+        return ["report.json could not be read"]
+    except (ValueError, RecursionError):
+        return ["report.json is not valid JSON"]
+    if not isinstance(report, dict):
+        return ["report.json must contain a JSON object"]
+    if report.get("plan_id") != plan_id:
+        return ["report references a different plan"]
+    return assess(plan, snap, report, state)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("command", choices=["inventory", "seal", "approve", "authorize", "record", "verdict"])
@@ -251,10 +267,7 @@ def main():
         print(json.dumps(dict(receipt, evidence=path.relative_to(state).as_posix(),
                               sha256=digest(path.read_bytes()))))
         return int(receipt["status"] != "pass")
-    report = read(state / "report.json")
-    if report.get("plan_id") != ident:
-        raise ValueError("Report references a different plan")
-    issues = assess(plan, snap, report, state)
+    issues = report_issues(plan, snap, ident, state)
     print(json.dumps({"ready": not issues, "candidate": snap["candidate"], "issues": issues}, indent=2))
     return int(bool(issues))
 

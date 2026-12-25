@@ -192,6 +192,38 @@ class Workflow(unittest.TestCase):
         self.assertIn("coverage must be a JSON object", verdict["issues"])
         self.assertIn("results must be a JSON object", verdict["issues"])
 
+    def test_unusable_reports_produce_blocked_json_verdicts(self):
+        report = self.report()
+        path = self.state / "report.json"
+        cases = (
+            (None, "report.json is missing"),
+            (b'{"note": "private fixture text"', "report.json is not valid JSON"),
+            (b"\xff", "report.json is not valid JSON"),
+            (b"[]", "report.json must contain a JSON object"),
+            (b"null", "report.json must contain a JSON object"),
+            (b'{"plan_id": "different"}', "report references a different plan"),
+        )
+        for payload, issue in cases:
+            with self.subTest(issue=issue, payload=payload):
+                if payload is None:
+                    path.unlink()
+                else:
+                    path.write_bytes(payload)
+                output = self.runbook("verdict", expected=1)
+                self.assertEqual(json.loads(output), {
+                    "ready": False, "candidate": report["candidate"], "issues": [issue],
+                })
+
+        path.unlink()
+        path.mkdir()
+        unreadable = json.loads(self.runbook("verdict", expected=1))
+        self.assertEqual(unreadable, {
+            "ready": False, "candidate": report["candidate"], "issues": ["report.json could not be read"],
+        })
+        path.rmdir()
+        self.save("report", report)
+        self.assertTrue(json.loads(self.runbook("verdict"))["ready"])
+
     def test_plan_and_baseline_binding(self):
         key = self.runbook("seal")
         self.runbook("authorize", expected=1)
