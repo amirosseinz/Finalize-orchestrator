@@ -11,6 +11,8 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+CODEX_CATALOG_TIMEOUT_SECONDS = 12
+
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
@@ -51,11 +53,17 @@ def codex_catalog():
         def send(msg):
             proc.stdin.write(json.dumps(msg) + "\n")
             proc.stdin.flush()
-        deadline = monotonic() + 12
+        deadline = monotonic() + CODEX_CATALOG_TIMEOUT_SECONDS
         def call(i, method, params):
             send({"id": i, "method": method, "params": params})
             while True:
-                line = lines.get(timeout=max(.01, deadline - monotonic()))
+                remaining = deadline - monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("Model catalog lookup timed out")
+                try:
+                    line = lines.get(timeout=remaining)
+                except queue.Empty:
+                    raise TimeoutError("Model catalog lookup timed out") from None
                 if line is None:
                     raise ValueError("provider stopped")
                 obj = json.loads(line)
@@ -65,12 +73,16 @@ def codex_catalog():
             call(1, "initialize", {"clientInfo": {"name": "readiness", "version": "1"}})
             send({"method": "initialized", "params": {}})
             models, cursor, i = [], None, 2
+            seen_cursors = set()
             while True:
                 result = call(i, "model/list", {"cursor": cursor, "limit": 100})
                 models.extend(row.get("model") or row["id"] for row in result["data"])
                 cursor = result.get("nextCursor")
                 if not cursor:
                     return models
+                if cursor in seen_cursors:
+                    raise ValueError("Repeated model catalog cursor")
+                seen_cursors.add(cursor)
                 i += 1
         finally:
             proc.kill()
